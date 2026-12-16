@@ -1,0 +1,133 @@
+name: Build & Release PowerDesk
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build PowerDesk (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: PowerDesk.exe
+            asset_name: PowerDesk-x86_64-windows.exe
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./powerdesk -> target"
+          shared-key: "powerdesk-build"
+
+      - name: Build release binary
+        working-directory: ./powerdesk
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Rename binary
+        if: matrix.os == 'windows-latest'
+        working-directory: ./powerdesk/target/${{ matrix.target }}/release
+        run: |
+          copy powerdesk.exe ${{ matrix.asset_name }}
+        shell: pwsh
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: powerdesk/target/${{ matrix.target }}/release/${{ matrix.asset_name }}
+          retention-days: 30
+
+  release:
+    name: Create Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: List artifacts
+        run: ls -R artifacts/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**/*
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Always build on main to ensure the latest .exe is available
+  latest-artifact:
+    name: Update Latest Build
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Delete previous latest release
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create/Update 'latest' release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Latest Build (auto-updated)"
+          files: artifacts/**/*
+          body: |
+            ## ⚡ PowerDesk — Latest Build
+            
+            This is an **auto-built** version from the latest `main` branch.
+            
+            ### 📥 Download
+            - **PowerDesk-x86_64-windows.exe** — Windows 64-bit
+            
+            ### ⚠️ Note
+            This is a development build. For stable releases, check the [versioned releases](https://github.com/Abdulxayev/PowerDesk/releases).
+            
+            ### 🛠️ Build Info
+            - **Branch:** main
+            - **Commit:** ${{ github.sha }}
+            - **Built:** ${{ github.event.head_commit.timestamp }}
+          prerelease: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

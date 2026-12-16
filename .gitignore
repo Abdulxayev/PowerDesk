@@ -1,5 +1,29 @@
+# Build artifacts
+/dist
+
+# Rust build output
+powerdesk/target/
+*.pdb
+
+# Node.js
 node_modules/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+
+# Local build output (built .exe stays local, distributed via GitHub Releases)
+/PowerDesk.exe
 .next/
 dist/
 build/
-*.log
